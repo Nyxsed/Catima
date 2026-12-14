@@ -397,4 +397,18 @@
     <string name="wear_bt_critical_error_channel_name">Wear OS sync critical error</string>
     <string name="android_blocked_startup">Android blocked starting the Wear OS service</string>
     <string name="view_more">View more</string>
+    <string name="sort_by_location">By location</string>
+    <string name="locations">Locations</string>
+    <string name="noLocations">No locations added yet</string>
+    <string name="addCurrentLocation">Add current location</string>
+    <string name="pickLocationOnMap">Pick on map</string>
+    <string name="removeLocation">Remove location</string>
+    <string name="locationAlreadyAdded">This location is already added</string>
+    <string name="locationPermissionRequired">Location permission is required to use your current location</string>
+    <string name="locationUnavailable">Couldn\'t determine your current location</string>
+    <string name="pickLocationHint">Move the map so the pin points to the desired place</string>
+    <string name="useCurrentLocation">My location</string>
+    <string name="selectLocation">Select this location</string>
+    <string name="mapAttribution">© OpenStreetMap contributors</string>
+    <string name="sharedpreference_location_permission_prompted" translatable="false">sharedpreference_location_permission_prompted</string>
 </resources>

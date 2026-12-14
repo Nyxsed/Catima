@@ -1,5 +1,6 @@
 package protect.card_locker;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
@@ -10,6 +11,7 @@ import android.database.sqlite.SQLiteDatabase;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
+import android.location.Location;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -30,6 +32,7 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -89,6 +92,7 @@ import java.util.Objects;
 import java.util.concurrent.Callable;
 
 import protect.card_locker.async.TaskHandler;
+import protect.card_locker.databinding.CardLocationItemBinding;
 import protect.card_locker.databinding.LayoutChipChoiceBinding;
 import protect.card_locker.databinding.LoyaltyCardEditActivityBinding;
 import protect.card_locker.shared.ForegroundColorHelper;
@@ -139,6 +143,8 @@ public class LoyaltyCardEditActivity extends CatimaAppCompatActivity implements 
     View cardImageBackHolder;
     ImageView cardImageFront;
     ImageView cardImageBack;
+    LinearLayout locationsList;
+    TextView noLocationsText;
 
     Button enterButton;
 
@@ -159,6 +165,8 @@ public class LoyaltyCardEditActivity extends CatimaAppCompatActivity implements 
     ActivityResultLauncher<Uri> mPhotoTakerLauncher;
     ActivityResultLauncher<Intent> mPhotoPickerLauncher;
     ActivityResultLauncher<Intent> mCardIdAndBarCodeEditorLauncher;
+    ActivityResultLauncher<String[]> mLocationPermissionLauncher;
+    ActivityResultLauncher<Intent> mMapPickerLauncher;
 
     ActivityResultLauncher<Intent> mCropperLauncher;
     UCrop.Options mCropperOptions;
@@ -272,6 +280,8 @@ public class LoyaltyCardEditActivity extends CatimaAppCompatActivity implements 
                 return false;
             }
             viewModel.setLoyaltyCard(loyaltyCard);
+            viewModel.getLoyaltyCardLocations().clear();
+            viewModel.getLoyaltyCardLocations().addAll(DBHelper.getLoyaltyCardLocations(mDatabase, viewModel.getLoyaltyCardId()));
         } else if (importLoyaltyCardUri != null) {
             // Load from URI
             try {
@@ -355,6 +365,8 @@ public class LoyaltyCardEditActivity extends CatimaAppCompatActivity implements 
         cardImageBackHolder = binding.backImageHolder;
         cardImageFront = binding.frontImage;
         cardImageBack = binding.backImage;
+        locationsList = binding.locationsList;
+        noLocationsText = binding.noLocationsText;
 
         enterButton = binding.enterButton;
 
@@ -630,6 +642,28 @@ public class LoyaltyCardEditActivity extends CatimaAppCompatActivity implements 
 
         selectTab(viewModel.getTabIndex());
 
+        mLocationPermissionLauncher = registerForActivityResult(new ActivityResultContracts.RequestMultiplePermissions(), result -> {
+            if (LocationHelper.hasLocationPermission(this)) {
+                addCurrentLocation();
+            } else {
+                Toast.makeText(this, R.string.locationPermissionRequired, Toast.LENGTH_LONG).show();
+            }
+        });
+
+        mMapPickerLauncher = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+            if (result.getResultCode() == RESULT_OK && result.getData() != null) {
+                Intent data = result.getData();
+                double latitude = data.getDoubleExtra(MapPickerActivity.RESULT_LATITUDE, Double.NaN);
+                double longitude = data.getDoubleExtra(MapPickerActivity.RESULT_LONGITUDE, Double.NaN);
+                if (!Double.isNaN(latitude) && !Double.isNaN(longitude)) {
+                    addLocation(new LoyaltyCardLocation(latitude, longitude));
+                }
+            }
+        });
+
+        binding.addCurrentLocationButton.setOnClickListener(v -> requestAddCurrentLocation());
+        binding.pickLocationOnMapButton.setOnClickListener(v -> openMapPicker());
+
         mPhotoTakerLauncher = registerForActivityResult(new ActivityResultContracts.TakePicture(), result -> {
             if (result) {
                 startCropper(getCacheDir() + "/" + TEMP_CAMERA_IMAGE_NAME);
@@ -873,6 +907,7 @@ public class LoyaltyCardEditActivity extends CatimaAppCompatActivity implements 
         setThumbnailImage(viewModel.getLoyaltyCard().getImageThumbnail(this));
         setCardImage(ImageLocationType.front, cardImageFront, viewModel.getLoyaltyCard().getImageFront(this), true);
         setCardImage(ImageLocationType.back, cardImageBack, viewModel.getLoyaltyCard().getImageBack(this), true);
+        renderLocations();
 
         // Initialization has finished
         if (!initDone) {
@@ -933,6 +968,83 @@ public class LoyaltyCardEditActivity extends CatimaAppCompatActivity implements 
                 thumbnailEditIcon.setBackgroundColor(ForegroundColorHelper.Companion.needsDarkForeground(headerColor) ? Color.BLACK : Color.WHITE);
                 thumbnailEditIcon.setColorFilter(ForegroundColorHelper.Companion.needsDarkForeground(headerColor) ? Color.WHITE : Color.BLACK);
             }
+        }
+    }
+
+    private void requestAddCurrentLocation() {
+        if (LocationHelper.hasLocationPermission(this)) {
+            addCurrentLocation();
+        } else {
+            mLocationPermissionLauncher.launch(new String[]{
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+            });
+        }
+    }
+
+    private void addCurrentLocation() {
+        LocationHelper.getCurrentLocation(this, location -> {
+            if (isFinishing() || isDestroyed()) {
+                return;
+            }
+            if (location == null) {
+                Toast.makeText(this, R.string.locationUnavailable, Toast.LENGTH_LONG).show();
+                return;
+            }
+            addLocation(LoyaltyCardLocation.fromLocation(location));
+        });
+    }
+
+    private void openMapPicker() {
+        Location lastKnown = LocationHelper.getLastKnownLocation(this);
+        Double latitude = null;
+        Double longitude = null;
+
+        if (lastKnown != null) {
+            latitude = lastKnown.getLatitude();
+            longitude = lastKnown.getLongitude();
+        } else if (!viewModel.getLoyaltyCardLocations().isEmpty()) {
+            LoyaltyCardLocation lastLocation = viewModel.getLoyaltyCardLocations().get(viewModel.getLoyaltyCardLocations().size() - 1);
+            latitude = lastLocation.latitude;
+            longitude = lastLocation.longitude;
+        }
+
+        mMapPickerLauncher.launch(MapPickerActivity.createIntent(this, latitude, longitude));
+    }
+
+    private void addLocation(LoyaltyCardLocation location) {
+        for (LoyaltyCardLocation existing : viewModel.getLoyaltyCardLocations()) {
+            if (existing.distanceTo(location) < 1.0) {
+                Toast.makeText(this, R.string.locationAlreadyAdded, Toast.LENGTH_SHORT).show();
+                return;
+            }
+        }
+
+        viewModel.getLoyaltyCardLocations().add(location);
+        viewModel.setHasChanged(true);
+        renderLocations();
+    }
+
+    private void renderLocations() {
+        locationsList.removeAllViews();
+        List<LoyaltyCardLocation> locations = viewModel.getLoyaltyCardLocations();
+        noLocationsText.setVisibility(locations.isEmpty() ? View.VISIBLE : View.GONE);
+
+        for (int i = 0; i < locations.size(); i++) {
+            LoyaltyCardLocation location = locations.get(i);
+            CardLocationItemBinding itemBinding = CardLocationItemBinding.inflate(getLayoutInflater(), locationsList, false);
+            itemBinding.locationText.setText(String.format(Locale.getDefault(), "%.6f, %.6f", location.latitude, location.longitude));
+
+            final int index = i;
+            itemBinding.removeLocationButton.setOnClickListener(v -> {
+                if (index >= 0 && index < viewModel.getLoyaltyCardLocations().size()) {
+                    viewModel.getLoyaltyCardLocations().remove(index);
+                    viewModel.setHasChanged(true);
+                    renderLocations();
+                }
+            });
+
+            locationsList.addView(itemBinding.getRoot());
         }
     }
 
@@ -1535,6 +1647,7 @@ public class LoyaltyCardEditActivity extends CatimaAppCompatActivity implements 
         }
 
         DBHelper.setLoyaltyCardGroups(mDatabase, this, viewModel.getLoyaltyCardId(), selectedGroups);
+        DBHelper.setLoyaltyCardLocations(mDatabase, this, viewModel.getLoyaltyCardId(), viewModel.getLoyaltyCardLocations());
 
         ShortcutHelper.updateShortcuts(this);
 

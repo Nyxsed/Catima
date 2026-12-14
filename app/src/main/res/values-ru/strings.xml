@@ -364,4 +364,18 @@
     <string name="wear_bt_critical_error_channel_name">Критическая ошибка синхронизации Wear OS</string>
     <string name="android_blocked_startup">Android блокирует запуск службы Wear OS</string>
     <string name="view_more">Подробнее</string>
+    <string name="sort_by_location">По местоположению</string>
+    <string name="locations">Геопозиции</string>
+    <string name="noLocations">Геопозиции не добавлены</string>
+    <string name="addCurrentLocation">Добавить текущую</string>
+    <string name="pickLocationOnMap">Выбрать на карте</string>
+    <string name="removeLocation">Удалить геопозицию</string>
+    <string name="locationAlreadyAdded">Эта геопозиция уже добавлена</string>
+    <string name="locationPermissionRequired">Для использования текущей геопозиции нужно разрешение на доступ к местоположению</string>
+    <string name="locationUnavailable">Не удалось определить текущее местоположение</string>
+    <string name="pickLocationHint">Переместите карту, чтобы метка указывала на нужное место</string>
+    <string name="useCurrentLocation">Моё местоположение</string>
+    <string name="selectLocation">Выбрать это место</string>
+    <string name="mapAttribution">© Участники OpenStreetMap</string>
+    <string name="sharedpreference_location_permission_prompted" translatable="false">sharedpreference_location_permission_prompted</string>
 </resources>

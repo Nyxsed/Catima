@@ -524,6 +524,91 @@ public class DatabaseTest {
     }
 
     @Test
+    public void addUpdateAndRemoveCardLocations() {
+        long id = DBHelper.insertLoyaltyCard(mDatabase, mActivity, "store", "note", null, null, new BigDecimal("0"), null, "cardId", null, CatimaBarcode.fromBarcode(BarcodeFormat.UPC_A), StandardCharsets.ISO_8859_1, DEFAULT_HEADER_COLOR, 0, null, 0);
+        assertEquals(1, id);
+        assertFalse(DBHelper.hasAnyLoyaltyCardLocations(mDatabase));
+
+        List<LoyaltyCardLocation> locations = new ArrayList<>();
+        locations.add(new LoyaltyCardLocation(52.3702, 4.8952));
+        locations.add(new LoyaltyCardLocation(51.9244, 4.4777));
+        DBHelper.setLoyaltyCardLocations(mDatabase, mActivity, (int) id, locations);
+
+        assertTrue(DBHelper.hasAnyLoyaltyCardLocations(mDatabase));
+        List<LoyaltyCardLocation> saved = DBHelper.getLoyaltyCardLocations(mDatabase, (int) id);
+        assertEquals(2, saved.size());
+        assertEquals(locations.get(0), saved.get(0));
+        assertEquals(locations.get(1), saved.get(1));
+
+        List<DBHelper.CardLocationEntry> entries = DBHelper.getLoyaltyCardLocationsWithCards(mDatabase);
+        assertEquals(2, entries.size());
+
+        // Archived cards should not be suggested as nearby
+        DBHelper.updateLoyaltyCardArchiveStatus(mDatabase, mActivity, (int) id, 1);
+        assertEquals(0, DBHelper.getLoyaltyCardLocationsWithCards(mDatabase).size());
+        DBHelper.updateLoyaltyCardArchiveStatus(mDatabase, mActivity, (int) id, 0);
+
+        // Replacing the list removes old entries
+        List<LoyaltyCardLocation> replacement = new ArrayList<>();
+        replacement.add(new LoyaltyCardLocation(40.7128, -74.0060));
+        DBHelper.setLoyaltyCardLocations(mDatabase, mActivity, (int) id, replacement);
+        saved = DBHelper.getLoyaltyCardLocations(mDatabase, (int) id);
+        assertEquals(1, saved.size());
+        assertEquals(replacement.get(0), saved.get(0));
+
+        // Deleting the card removes its locations
+        assertTrue(DBHelper.deleteLoyaltyCard(mDatabase, mActivity, (int) id));
+        assertEquals(0, DBHelper.getLoyaltyCardLocations(mDatabase, (int) id).size());
+        assertFalse(DBHelper.hasAnyLoyaltyCardLocations(mDatabase));
+    }
+
+    @Test
+    public void locationSortPlacesNearbyCardsFirstThenFallsBackToUsageFrequency() {
+        DBHelper.insertLoyaltyCard(mDatabase, mActivity, "A", "", null, null, new BigDecimal("0"), null, "1", null, null, StandardCharsets.ISO_8859_1, DEFAULT_HEADER_COLOR, 0, 100L, 0);
+        DBHelper.insertLoyaltyCard(mDatabase, mActivity, "B", "", null, null, new BigDecimal("0"), null, "2", null, null, StandardCharsets.ISO_8859_1, DEFAULT_HEADER_COLOR, 0, 500L, 0);
+        DBHelper.insertLoyaltyCard(mDatabase, mActivity, "C", "", null, null, new BigDecimal("0"), null, "3", null, null, StandardCharsets.ISO_8859_1, DEFAULT_HEADER_COLOR, 0, 200L, 0);
+
+        // Simulate viewing A twice, B once and C never; restore original lastUsed timestamps
+        DBHelper.updateLoyaltyCardLastUsed(mDatabase, 1);
+        DBHelper.updateLoyaltyCardLastUsed(mDatabase, 1);
+        DBHelper.updateLoyaltyCardLastUsed(mDatabase, 2);
+        DBHelper.updateLoyaltyCard(mDatabase, mActivity, 1, "A", "", null, null, new BigDecimal("0"), null, "1", null, null, StandardCharsets.ISO_8859_1, DEFAULT_HEADER_COLOR, 0, 100L, 0);
+        DBHelper.updateLoyaltyCard(mDatabase, mActivity, 2, "B", "", null, null, new BigDecimal("0"), null, "2", null, null, StandardCharsets.ISO_8859_1, DEFAULT_HEADER_COLOR, 0, 500L, 0);
+
+        // Without nearby locations the order falls back to usage frequency (then last used)
+        Cursor fallbackCursor = DBHelper.getLoyaltyCardCursor(
+                mDatabase, "", null, DBHelper.LoyaltyCardOrder.Location,
+                DBHelper.LoyaltyCardOrderDirection.Ascending, DBHelper.LoyaltyCardArchiveFilter.All
+        );
+        assertEquals(3, fallbackCursor.getCount());
+        fallbackCursor.moveToFirst();
+        assertEquals("A", fallbackCursor.getString(fallbackCursor.getColumnIndexOrThrow(DBHelper.LoyaltyCardDbIds.STORE)));
+        fallbackCursor.moveToNext();
+        assertEquals("B", fallbackCursor.getString(fallbackCursor.getColumnIndexOrThrow(DBHelper.LoyaltyCardDbIds.STORE)));
+        fallbackCursor.moveToNext();
+        assertEquals("C", fallbackCursor.getString(fallbackCursor.getColumnIndexOrThrow(DBHelper.LoyaltyCardDbIds.STORE)));
+        fallbackCursor.close();
+
+        // Nearby cards are ordered by distance before the remaining cards
+        java.util.Map<Integer, Double> nearby = new java.util.HashMap<>();
+        nearby.put(1, 50.0);
+        nearby.put(3, 10.0);
+
+        Cursor nearbyCursor = DBHelper.getLoyaltyCardCursor(
+                mDatabase, "", null, DBHelper.LoyaltyCardOrder.Location,
+                DBHelper.LoyaltyCardOrderDirection.Ascending, DBHelper.LoyaltyCardArchiveFilter.All, nearby
+        );
+        assertEquals(3, nearbyCursor.getCount());
+        nearbyCursor.moveToFirst();
+        assertEquals("C", nearbyCursor.getString(nearbyCursor.getColumnIndexOrThrow(DBHelper.LoyaltyCardDbIds.STORE)));
+        nearbyCursor.moveToNext();
+        assertEquals("A", nearbyCursor.getString(nearbyCursor.getColumnIndexOrThrow(DBHelper.LoyaltyCardDbIds.STORE)));
+        nearbyCursor.moveToNext();
+        assertEquals("B", nearbyCursor.getString(nearbyCursor.getColumnIndexOrThrow(DBHelper.LoyaltyCardDbIds.STORE)));
+        nearbyCursor.close();
+    }
+
+    @Test
     public void updateGiftCardOnlyBalance() {
         long id = DBHelper.insertLoyaltyCard(mDatabase, mActivity, "store", "note", null, null, new BigDecimal("100"), null, "cardId", null, CatimaBarcode.fromBarcode(BarcodeFormat.UPC_A), StandardCharsets.ISO_8859_1, DEFAULT_HEADER_COLOR, 0, null,0);
         boolean result = (id != -1);
