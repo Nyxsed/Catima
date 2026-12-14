@@ -172,6 +172,7 @@ dependencies {
     implementation(libs.org.apache.commons.commons.csv)
     implementation(libs.com.jaredrummler.colorpicker)
     implementation(libs.net.lingala.zip4j.zip4j)
+    implementation(libs.org.osmdroid.osmdroid.android)
 
     // Crash reporting
     implementation(libs.bundles.acra)

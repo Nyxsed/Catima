@@ -42,6 +42,7 @@ public class TestHelpers {
         database.execSQL("delete from " + DBHelper.LoyaltyCardDbIds.TABLE);
         database.execSQL("delete from " + DBHelper.LoyaltyCardDbGroups.TABLE);
         database.execSQL("delete from " + DBHelper.LoyaltyCardDbIdsGroups.TABLE);
+        database.execSQL("delete from " + DBHelper.LoyaltyCardDbLocations.TABLE);
 
         return db;
     }

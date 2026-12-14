@@ -23,6 +23,7 @@ import java.util.Currency;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import protect.card_locker.contentprovider.CardsContentProvider;
@@ -30,7 +31,7 @@ import protect.card_locker.contentprovider.CardsContentProvider;
 public class DBHelper extends SQLiteOpenHelper {
     public static final String DATABASE_NAME = "Catima.db";
     public static final int ORIGINAL_DATABASE_VERSION = 1;
-    public static final int DATABASE_VERSION = 20;
+    public static final int DATABASE_VERSION = 22;
 
     // NB: changing these values requires a migration
     public static final int DEFAULT_ZOOM_LEVEL = 100;
@@ -59,6 +60,7 @@ public class DBHelper extends SQLiteOpenHelper {
         public static final String BARCODE_ENCODING = "barcodeencoding";
         public static final String STAR_STATUS = "starstatus";
         public static final String LAST_USED = "lastused";
+        public static final String USAGE_COUNT = "usagecount";
         public static final String ZOOM_LEVEL = "zoomlevel";
         public static final String ZOOM_LEVEL_WIDTH = "zoomlevelwidth";
         public static final String ARCHIVE_STATUS = "archive";
@@ -68,6 +70,26 @@ public class DBHelper extends SQLiteOpenHelper {
         public static final String TABLE = "cardsGroups";
         public static final String cardID = "cardId";
         public static final String groupID = "groupId";
+    }
+
+    public static class LoyaltyCardDbLocations {
+        public static final String TABLE = "cardLocations";
+        public static final String ID = "_id";
+        public static final String CARD_ID = "cardId";
+        public static final String LATITUDE = "latitude";
+        public static final String LONGITUDE = "longitude";
+    }
+
+    public static class CardLocationEntry {
+        public final int cardId;
+        public final String store;
+        public final LoyaltyCardLocation location;
+
+        public CardLocationEntry(int cardId, String store, LoyaltyCardLocation location) {
+            this.cardId = cardId;
+            this.store = store;
+            this.location = location;
+        }
     }
 
     public static class LoyaltyCardDbFTS {
@@ -81,6 +103,7 @@ public class DBHelper extends SQLiteOpenHelper {
         Alpha,
         LastAdded,
         LastUsed,
+        Location,
         ValidFrom,
         Expiry
     }
@@ -124,6 +147,7 @@ public class DBHelper extends SQLiteOpenHelper {
                 LoyaltyCardDbIds.BARCODE_ENCODING + " TEXT not null," +
                 LoyaltyCardDbIds.STAR_STATUS + " INTEGER DEFAULT '0'," +
                 LoyaltyCardDbIds.LAST_USED + " INTEGER DEFAULT '0', " +
+                LoyaltyCardDbIds.USAGE_COUNT + " INTEGER DEFAULT '0', " +
                 LoyaltyCardDbIds.ZOOM_LEVEL + " INTEGER DEFAULT '" + DEFAULT_ZOOM_LEVEL + "', " +
                 LoyaltyCardDbIds.ZOOM_LEVEL_WIDTH + " INTEGER DEFAULT '" + DEFAULT_ZOOM_LEVEL_WIDTH + "', " +
                 LoyaltyCardDbIds.ARCHIVE_STATUS + " INTEGER DEFAULT '0' )");
@@ -133,6 +157,9 @@ public class DBHelper extends SQLiteOpenHelper {
                 LoyaltyCardDbIdsGroups.cardID + " INTEGER," +
                 LoyaltyCardDbIdsGroups.groupID + " TEXT," +
                 "primary key (" + LoyaltyCardDbIdsGroups.cardID + "," + LoyaltyCardDbIdsGroups.groupID + "))");
+
+        // create table for card locations
+        createLocationsTable(db);
 
         // create FTS search table
         db.execSQL("CREATE VIRTUAL TABLE " + LoyaltyCardDbFTS.TABLE + " USING fts4(" +
@@ -499,6 +526,25 @@ public class DBHelper extends SQLiteOpenHelper {
             db.endTransaction();
         }
 
+        if (oldVersion < 21 && newVersion >= 21) {
+            createLocationsTable(db);
+        }
+
+        if (oldVersion < 22 && newVersion >= 22) {
+            db.execSQL("ALTER TABLE " + LoyaltyCardDbIds.TABLE
+                    + " ADD COLUMN " + LoyaltyCardDbIds.USAGE_COUNT + " INTEGER DEFAULT '0'");
+        }
+
+    }
+
+    private static void createLocationsTable(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS " + LoyaltyCardDbLocations.TABLE + "(" +
+                LoyaltyCardDbLocations.ID + " INTEGER primary key autoincrement," +
+                LoyaltyCardDbLocations.CARD_ID + " INTEGER not null," +
+                LoyaltyCardDbLocations.LATITUDE + " REAL not null," +
+                LoyaltyCardDbLocations.LONGITUDE + " REAL not null)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS index_cardLocations_cardId ON " + LoyaltyCardDbLocations.TABLE +
+                "(" + LoyaltyCardDbLocations.CARD_ID + ")");
     }
 
     public static Set<String> imageFiles(Context context, final SQLiteDatabase database) {
@@ -705,6 +751,12 @@ public class DBHelper extends SQLiteOpenHelper {
         int rowsUpdated = database.update(LoyaltyCardDbIds.TABLE, contentValues,
                 whereAttrs(LoyaltyCardDbIds.ID),
                 withArgs(id));
+        if (rowsUpdated == 1) {
+            database.execSQL("UPDATE " + LoyaltyCardDbIds.TABLE
+                            + " SET " + LoyaltyCardDbIds.USAGE_COUNT + " = COALESCE(" + LoyaltyCardDbIds.USAGE_COUNT + ", 0) + 1"
+                            + " WHERE " + LoyaltyCardDbIds.ID + " = ?",
+                    new Object[]{id});
+        }
         // Content Provider intentionally not notified, this is called every time a card is displayed
         return (rowsUpdated == 1);
     }
@@ -791,6 +843,85 @@ public class DBHelper extends SQLiteOpenHelper {
         notifyChange(database, context, CardsContentProvider.CARD_GROUPS_URI);
     }
 
+    public static List<LoyaltyCardLocation> getLoyaltyCardLocations(SQLiteDatabase database, final int cardId) {
+        Cursor data = database.query(
+                LoyaltyCardDbLocations.TABLE,
+                new String[]{LoyaltyCardDbLocations.LATITUDE, LoyaltyCardDbLocations.LONGITUDE},
+                whereAttrs(LoyaltyCardDbLocations.CARD_ID),
+                withArgs(cardId),
+                null,
+                null,
+                LoyaltyCardDbLocations.ID + " ASC"
+        );
+
+        List<LoyaltyCardLocation> locations = new ArrayList<>();
+
+        while (data.moveToNext()) {
+            double latitude = data.getDouble(data.getColumnIndexOrThrow(LoyaltyCardDbLocations.LATITUDE));
+            double longitude = data.getDouble(data.getColumnIndexOrThrow(LoyaltyCardDbLocations.LONGITUDE));
+            locations.add(new LoyaltyCardLocation(latitude, longitude));
+        }
+
+        data.close();
+
+        return locations;
+    }
+
+    public static void setLoyaltyCardLocations(SQLiteDatabase database, final Context context, final int cardId, List<LoyaltyCardLocation> locations) {
+        database.beginTransaction();
+
+        try {
+            database.delete(
+                    LoyaltyCardDbLocations.TABLE,
+                    whereAttrs(LoyaltyCardDbLocations.CARD_ID),
+                    withArgs(cardId)
+            );
+
+            for (LoyaltyCardLocation location : locations) {
+                ContentValues contentValues = new ContentValues();
+                contentValues.put(LoyaltyCardDbLocations.CARD_ID, cardId);
+                contentValues.put(LoyaltyCardDbLocations.LATITUDE, location.latitude);
+                contentValues.put(LoyaltyCardDbLocations.LONGITUDE, location.longitude);
+                database.insert(LoyaltyCardDbLocations.TABLE, null, contentValues);
+            }
+
+            database.setTransactionSuccessful();
+        } finally {
+            database.endTransaction();
+        }
+
+        notifyChange(database, context, CardsContentProvider.CARDS_URI);
+    }
+
+    public static boolean hasAnyLoyaltyCardLocations(SQLiteDatabase database) {
+        return DatabaseUtils.queryNumEntries(database, LoyaltyCardDbLocations.TABLE) > 0;
+    }
+
+    public static List<CardLocationEntry> getLoyaltyCardLocationsWithCards(SQLiteDatabase database) {
+        Cursor data = database.rawQuery(
+                "SELECT c." + LoyaltyCardDbIds.ID + " AS cardId, c." + LoyaltyCardDbIds.STORE + " AS store, " +
+                        "l." + LoyaltyCardDbLocations.LATITUDE + " AS latitude, l." + LoyaltyCardDbLocations.LONGITUDE + " AS longitude " +
+                        "FROM " + LoyaltyCardDbLocations.TABLE + " l " +
+                        "JOIN " + LoyaltyCardDbIds.TABLE + " c ON c." + LoyaltyCardDbIds.ID + " = l." + LoyaltyCardDbLocations.CARD_ID + " " +
+                        "WHERE c." + LoyaltyCardDbIds.ARCHIVE_STATUS + " = 0",
+                null
+        );
+
+        List<CardLocationEntry> entries = new ArrayList<>();
+
+        while (data.moveToNext()) {
+            int cardId = data.getInt(data.getColumnIndexOrThrow("cardId"));
+            String store = data.getString(data.getColumnIndexOrThrow("store"));
+            double latitude = data.getDouble(data.getColumnIndexOrThrow("latitude"));
+            double longitude = data.getDouble(data.getColumnIndexOrThrow("longitude"));
+            entries.add(new CardLocationEntry(cardId, store, new LoyaltyCardLocation(latitude, longitude)));
+        }
+
+        data.close();
+
+        return entries;
+    }
+
     public static boolean deleteLoyaltyCard(SQLiteDatabase database, Context context, final int id) {
         // Delete card
         int rowsDeleted = database.delete(LoyaltyCardDbIds.TABLE,
@@ -800,6 +931,11 @@ public class DBHelper extends SQLiteOpenHelper {
         // And delete lookup table entries associated with this card
         database.delete(LoyaltyCardDbIdsGroups.TABLE,
                 whereAttrs(LoyaltyCardDbIdsGroups.cardID),
+                withArgs(id));
+
+        // Delete locations associated with this card
+        database.delete(LoyaltyCardDbLocations.TABLE,
+                whereAttrs(LoyaltyCardDbLocations.CARD_ID),
                 withArgs(id));
 
         // Delete FTS table entries
@@ -885,6 +1021,15 @@ public class DBHelper extends SQLiteOpenHelper {
      * @return Cursor
      */
     public static Cursor getLoyaltyCardCursor(SQLiteDatabase database, String filter, Group group, LoyaltyCardOrder order, LoyaltyCardOrderDirection direction, LoyaltyCardArchiveFilter archiveFilter) {
+        return getLoyaltyCardCursor(database, filter, group, order, direction, archiveFilter, null);
+    }
+
+    /**
+     * Returns a cursor to all loyalty cards sorted as requested. When sorting by location,
+     * cards in nearbyCardDistances (card ID -> distance in meters) are placed first, closest first,
+     * and all remaining cards are sorted by last used.
+     */
+    public static Cursor getLoyaltyCardCursor(SQLiteDatabase database, String filter, Group group, LoyaltyCardOrder order, LoyaltyCardOrderDirection direction, LoyaltyCardArchiveFilter archiveFilter, @Nullable Map<Integer, Double> nearbyCardDistances) {
         StringBuilder groupFilter = new StringBuilder();
         String limitString = "";
 
@@ -913,6 +1058,25 @@ public class DBHelper extends SQLiteOpenHelper {
         }
 
         String orderField = getFieldForOrder(order);
+        String secondaryOrder = order == LoyaltyCardOrder.Location
+                ? ", " + LoyaltyCardDbIds.TABLE + "." + LoyaltyCardDbIds.LAST_USED + " DESC"
+                : "";
+
+        String proximityOrder = "";
+        if (order == LoyaltyCardOrder.Location && nearbyCardDistances != null && !nearbyCardDistances.isEmpty()) {
+            List<Integer> sortedCardIds = new ArrayList<>(nearbyCardDistances.keySet());
+            sortedCardIds.sort((firstId, secondId) -> Double.compare(
+                    nearbyCardDistances.get(firstId) != null ? nearbyCardDistances.get(firstId) : Double.MAX_VALUE,
+                    nearbyCardDistances.get(secondId) != null ? nearbyCardDistances.get(secondId) : Double.MAX_VALUE
+            ));
+
+            StringBuilder proximityQuery = new StringBuilder("CASE " + LoyaltyCardDbIds.TABLE + "." + LoyaltyCardDbIds.ID);
+            for (int index = 0; index < sortedCardIds.size(); index++) {
+                proximityQuery.append(" WHEN ").append(sortedCardIds.get(index)).append(" THEN ").append(index);
+            }
+            proximityQuery.append(" ELSE ").append(sortedCardIds.size()).append(" END ASC, ");
+            proximityOrder = proximityQuery.toString();
+        }
 
         return database.rawQuery("SELECT " + LoyaltyCardDbIds.TABLE + ".* FROM " + LoyaltyCardDbIds.TABLE +
                 " JOIN " + LoyaltyCardDbFTS.TABLE +
@@ -921,9 +1085,10 @@ public class DBHelper extends SQLiteOpenHelper {
                 groupFilter.toString() +
                 archiveFilterString +
                 " ORDER BY " + LoyaltyCardDbIds.TABLE + "." + LoyaltyCardDbIds.ARCHIVE_STATUS + " ASC, " +
+                proximityOrder +
                 LoyaltyCardDbIds.TABLE + "." + LoyaltyCardDbIds.STAR_STATUS + " DESC, " +
                 " (CASE WHEN " + LoyaltyCardDbIds.TABLE + "." + orderField + " IS NULL THEN 1 ELSE 0 END), " +
-                LoyaltyCardDbIds.TABLE + "." + orderField + " COLLATE NOCASE " + getDbDirection(order, direction) + ", " +
+                LoyaltyCardDbIds.TABLE + "." + orderField + " COLLATE NOCASE " + getDbDirection(order, direction) + secondaryOrder + ", " +
                 LoyaltyCardDbIds.TABLE + "." + LoyaltyCardDbIds.STORE + " COLLATE NOCASE ASC " +
                 limitString, filter.trim().isEmpty() ? null : new String[]{TextUtils.join("* ", filter.split(" ")) + '*'}, null);
     }
@@ -1160,6 +1325,10 @@ public class DBHelper extends SQLiteOpenHelper {
             return LoyaltyCardDbIds.LAST_USED;
         }
 
+        if (order == LoyaltyCardOrder.Location) {
+            return LoyaltyCardDbIds.USAGE_COUNT;
+        }
+
         if (order == LoyaltyCardOrder.ValidFrom) {
             return LoyaltyCardDbIds.VALID_FROM;
         }
@@ -1172,7 +1341,7 @@ public class DBHelper extends SQLiteOpenHelper {
     }
 
     private static String getDbDirection(LoyaltyCardOrder order, LoyaltyCardOrderDirection direction) {
-        if (order == LoyaltyCardOrder.LastAdded || order == LoyaltyCardOrder.LastUsed) {
+        if (order == LoyaltyCardOrder.LastAdded || order == LoyaltyCardOrder.LastUsed || order == LoyaltyCardOrder.Location) {
             // We want the default sorting to put the most recently added/used first
             return direction == LoyaltyCardOrderDirection.Descending ? "ASC" : "DESC";
         }

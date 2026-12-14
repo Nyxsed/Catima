@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import protect.card_locker.LoyaltyCard
 import protect.card_locker.LoyaltyCardField
+import protect.card_locker.LoyaltyCardLocation
 import protect.card_locker.async.TaskHandler
 
 class LoyaltyCardEditActivityViewModel : ViewModel() {
@@ -24,4 +25,5 @@ class LoyaltyCardEditActivityViewModel : ViewModel() {
     var tempLoyaltyCardField: LoyaltyCardField? = null
 
     var loyaltyCard: LoyaltyCard = LoyaltyCard()
+    var loyaltyCardLocations: MutableList<LoyaltyCardLocation> = mutableListOf()
 }
