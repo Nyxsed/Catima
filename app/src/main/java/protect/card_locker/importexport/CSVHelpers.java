@@ -65,4 +65,26 @@ public class CSVHelpers {
             throw new FormatException("Failed to parse field: " + key, e);
         }
     }
+
+    /**
+     * Extract a double from the items array. If no such key exists, or the data is not a valid
+     * double, a FormatException is thrown.
+     */
+    static Double extractDouble(String key, CSVRecord record)
+            throws FormatException {
+        if (!record.isMapped(key)) {
+            throw new FormatException("Field not used but expected: " + key);
+        }
+
+        String value = record.get(key);
+        if (value.isEmpty()) {
+            throw new FormatException("Field is empty: " + key);
+        }
+
+        try {
+            return Double.parseDouble(value);
+        } catch (NumberFormatException e) {
+            throw new FormatException("Failed to parse field: " + key, e);
+        }
+    }
 }

@@ -26,6 +26,7 @@ import java.util.ArrayList;
 import java.util.Currency;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -36,6 +37,7 @@ import protect.card_locker.FormatException;
 import protect.card_locker.Group;
 import protect.card_locker.ImageLocationType;
 import protect.card_locker.LoyaltyCard;
+import protect.card_locker.LoyaltyCardLocation;
 import protect.card_locker.Utils;
 import protect.card_locker.ZipUtils;
 
@@ -47,15 +49,27 @@ import protect.card_locker.ZipUtils;
  * A header is expected for the each table showing the names of the columns.
  */
 public class CatimaImporter implements Importer {
+    public static class ImportedCardLocation {
+        public final int cardId;
+        public final LoyaltyCardLocation location;
+
+        ImportedCardLocation(int cardId, LoyaltyCardLocation location) {
+            this.cardId = cardId;
+            this.location = location;
+        }
+    }
+
     public static class ImportedData {
         public final List<LoyaltyCard> cards;
         public final List<String> groups;
         public final List<Map.Entry<Integer, String>> cardGroups;
+        public final List<ImportedCardLocation> cardLocations;
 
-        ImportedData(final List<LoyaltyCard> cards, final List<String> groups, final List<Map.Entry<Integer, String>> cardGroups) {
+        ImportedData(final List<LoyaltyCard> cards, final List<String> groups, final List<Map.Entry<Integer, String>> cardGroups, final List<ImportedCardLocation> cardLocations) {
             this.cards = cards;
             this.groups = groups;
             this.cardGroups = cardGroups;
+            this.cardLocations = cardLocations;
         }
     }
 
@@ -136,6 +150,42 @@ public class CatimaImporter implements Importer {
             }
         }
 
+        // Save card locations, remapping card IDs for duplicated cards
+        Set<Integer> importedCardIds = new HashSet<>();
+        for (LoyaltyCard card : data.cards) {
+            importedCardIds.add(card.id);
+        }
+
+        Map<Integer, List<LoyaltyCardLocation>> importedLocations = new HashMap<>();
+        for (ImportedCardLocation importedLocation : data.cardLocations) {
+            importedLocations
+                    .computeIfAbsent(importedLocation.cardId, ignored -> new ArrayList<>())
+                    .add(importedLocation.location);
+        }
+
+        for (Map.Entry<Integer, List<LoyaltyCardLocation>> entry : importedLocations.entrySet()) {
+            if (!importedCardIds.contains(entry.getKey())) {
+                continue;
+            }
+            int targetCardId = idMap.getOrDefault(entry.getKey(), entry.getKey());
+            List<LoyaltyCardLocation> locations = new ArrayList<>(DBHelper.getLoyaltyCardLocations(database, targetCardId));
+
+            for (LoyaltyCardLocation importedLocation : entry.getValue()) {
+                boolean alreadyPresent = false;
+                for (LoyaltyCardLocation existingLocation : locations) {
+                    if (existingLocation.distanceTo(importedLocation) < 1.0) {
+                        alreadyPresent = true;
+                        break;
+                    }
+                }
+                if (!alreadyPresent) {
+                    locations.add(importedLocation);
+                }
+            }
+
+            DBHelper.setLoyaltyCardLocations(database, context, targetCardId, locations);
+        }
+
         for (String group : data.groups) {
             DBHelper.insertGroup(database, context, group);
         }
@@ -180,6 +230,7 @@ public class CatimaImporter implements Importer {
             case 1:
                 return parseV1(bufferedReader);
             case 2:
+            case 3:
                 return parseV2(bufferedReader);
             default:
                 throw new FormatException(String.format("No code to parse version %s", version));
@@ -187,7 +238,7 @@ public class CatimaImporter implements Importer {
     }
 
     public ImportedData parseV1(BufferedReader input) throws IOException, FormatException, InterruptedException {
-        ImportedData data = new ImportedData(new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
+        ImportedData data = new ImportedData(new ArrayList<>(), new ArrayList<>(), new ArrayList<>(), new ArrayList<>());
         final CSVParser parser = new CSVParser(input, CSVFormat.RFC4180.builder().setHeader().build());
 
         try {
@@ -212,6 +263,7 @@ public class CatimaImporter implements Importer {
         List<LoyaltyCard> cards = new ArrayList<>();
         List<String> groups = new ArrayList<>();
         List<Map.Entry<Integer, String>> cardGroups = new ArrayList<>();
+        List<ImportedCardLocation> cardLocations = new ArrayList<>();
 
         int part = 0;
         StringBuilder stringPart = new StringBuilder();
@@ -252,6 +304,14 @@ public class CatimaImporter implements Importer {
                                 // We may have a multiline field, try again
                             }
                             break;
+                        case 4:
+                            try {
+                                cardLocations = parseV2CardLocations(stringPart.toString());
+                                sectionParsed = true;
+                            } catch (FormatException e) {
+                                // We may have a multiline field, try again
+                            }
+                            break;
                         default:
                             throw new FormatException("Issue parsing CSV data, too many parts for v2 parsing");
                     }
@@ -274,7 +334,7 @@ public class CatimaImporter implements Importer {
             throw new FormatException("Issue parsing CSV data", e);
         }
 
-        return new ImportedData(cards, groups, cardGroups);
+        return new ImportedData(cards, groups, cardGroups, cardLocations);
     }
 
     public List<String> parseV2Groups(String data) throws IOException, FormatException, InterruptedException {
@@ -359,6 +419,36 @@ public class CatimaImporter implements Importer {
             cardGroups.add(entry);
         }
         return cardGroups;
+    }
+
+    public List<ImportedCardLocation> parseV2CardLocations(String data) throws IOException, FormatException, InterruptedException {
+        List<ImportedCardLocation> locations = new ArrayList<>();
+        if (data.trim().isEmpty()) {
+            return locations;
+        }
+
+        final CSVParser locationParser = new CSVParser(new StringReader(data), CSVFormat.RFC4180.builder().setHeader().build());
+
+        List<CSVRecord> records = new ArrayList<>();
+
+        try {
+            for (CSVRecord record : locationParser) {
+                records.add(record);
+
+                if (Thread.currentThread().isInterrupted()) {
+                    throw new InterruptedException();
+                }
+            }
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            throw new FormatException("Issue parsing CSV data", e);
+        } finally {
+            locationParser.close();
+        }
+
+        for (CSVRecord record : records) {
+            locations.add(importCardLocation(record));
+        }
+        return locations;
     }
 
     /**
@@ -554,5 +644,17 @@ public class CatimaImporter implements Importer {
         }
 
         return Map.entry(cardId, groupId);
+    }
+
+    private ImportedCardLocation importCardLocation(CSVRecord record) throws FormatException {
+        int cardId = CSVHelpers.extractInt(DBHelper.LoyaltyCardDbLocations.CARD_ID, record);
+        Double latitude = CSVHelpers.extractDouble(DBHelper.LoyaltyCardDbLocations.LATITUDE, record);
+        Double longitude = CSVHelpers.extractDouble(DBHelper.LoyaltyCardDbLocations.LONGITUDE, record);
+
+        try {
+            return new ImportedCardLocation(cardId, new LoyaltyCardLocation(latitude, longitude));
+        } catch (IllegalArgumentException e) {
+            throw new FormatException("Invalid card location: " + record, e);
+        }
     }
 }

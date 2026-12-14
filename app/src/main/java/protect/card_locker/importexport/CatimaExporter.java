@@ -25,6 +25,7 @@ import protect.card_locker.DBHelper;
 import protect.card_locker.Group;
 import protect.card_locker.ImageLocationType;
 import protect.card_locker.LoyaltyCard;
+import protect.card_locker.LoyaltyCardLocation;
 import protect.card_locker.Utils;
 
 /**
@@ -99,7 +100,7 @@ public class CatimaExporter implements Exporter {
         CSVPrinter printer = new CSVPrinter(output, CSVFormat.RFC4180);
 
         // Print the version
-        printer.printRecord("2");
+        printer.printRecord("3");
 
         printer.println();
 
@@ -190,6 +191,30 @@ public class CatimaExporter implements Exporter {
         }
 
         cardCursor2.close();
+
+        // Print an empty line
+        printer.println();
+
+        // Print the header for card locations
+        printer.printRecord(DBHelper.LoyaltyCardDbLocations.CARD_ID,
+                DBHelper.LoyaltyCardDbLocations.LATITUDE,
+                DBHelper.LoyaltyCardDbLocations.LONGITUDE);
+
+        Cursor cardCursor3 = DBHelper.getLoyaltyCardCursor(database);
+
+        while (cardCursor3.moveToNext()) {
+            LoyaltyCard card = LoyaltyCard.fromCursor(context, cardCursor3);
+
+            for (LoyaltyCardLocation location : DBHelper.getLoyaltyCardLocations(database, card.id)) {
+                printer.printRecord(card.id, location.latitude, location.longitude);
+            }
+
+            if (Thread.currentThread().isInterrupted()) {
+                throw new InterruptedException();
+            }
+        }
+
+        cardCursor3.close();
 
         printer.close();
     }

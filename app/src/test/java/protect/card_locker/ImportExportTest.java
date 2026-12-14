@@ -488,6 +488,55 @@ public class ImportExportTest {
     }
 
     @Test
+    public void multipleCardsExportImportWithLocations() throws IOException {
+        long firstCardId = DBHelper.insertLoyaltyCard(mDatabase, activity, "Store 1", "", null, null, new BigDecimal("0"), null, "1", null, null, StandardCharsets.ISO_8859_1, 0, 0, null, 0);
+        long secondCardId = DBHelper.insertLoyaltyCard(mDatabase, activity, "Store 2", "", null, null, new BigDecimal("0"), null, "2", null, null, StandardCharsets.ISO_8859_1, 1, 0, null, 0);
+
+        List<LoyaltyCardLocation> firstLocations = Arrays.asList(
+                new LoyaltyCardLocation(52.3702, 4.8952),
+                new LoyaltyCardLocation(51.9244, 4.4777)
+        );
+        List<LoyaltyCardLocation> secondLocations = Arrays.asList(
+                new LoyaltyCardLocation(40.7128, -74.0060)
+        );
+        DBHelper.setLoyaltyCardLocations(mDatabase, activity, (int) firstCardId, firstLocations);
+        DBHelper.setLoyaltyCardLocations(mDatabase, activity, (int) secondCardId, secondLocations);
+
+        ByteArrayOutputStream outData = new ByteArrayOutputStream();
+        ImportExportResult result = MultiFormatExporter.exportData(activity.getApplicationContext(), mDatabase, outData, DataFormat.Catima, null);
+        assertEquals(ImportExportResultType.Success, result.resultType());
+
+        TestHelpers.getEmptyDb(activity);
+
+        result = MultiFormatImporter.importData(
+                activity.getApplicationContext(),
+                mDatabase,
+                new ByteArrayInputStream(outData.toByteArray()),
+                DataFormat.Catima,
+                null
+        );
+        assertEquals(ImportExportResultType.Success, result.resultType());
+        assertEquals(2, DBHelper.getLoyaltyCardCount(mDatabase));
+        assertEquals(firstLocations, DBHelper.getLoyaltyCardLocations(mDatabase, (int) firstCardId));
+        assertEquals(secondLocations, DBHelper.getLoyaltyCardLocations(mDatabase, (int) secondCardId));
+
+        // Importing the same backup again should not duplicate existing locations
+        result = MultiFormatImporter.importData(
+                activity.getApplicationContext(),
+                mDatabase,
+                new ByteArrayInputStream(outData.toByteArray()),
+                DataFormat.Catima,
+                null
+        );
+        assertEquals(ImportExportResultType.Success, result.resultType());
+        assertEquals(2, DBHelper.getLoyaltyCardCount(mDatabase));
+        assertEquals(firstLocations, DBHelper.getLoyaltyCardLocations(mDatabase, (int) firstCardId));
+        assertEquals(secondLocations, DBHelper.getLoyaltyCardLocations(mDatabase, (int) secondCardId));
+
+        TestHelpers.getEmptyDb(activity);
+    }
+
+    @Test
     public void importExistingCardsNotReplace() throws IOException {
         final int NUM_CARDS = 10;
 
