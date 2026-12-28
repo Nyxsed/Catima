@@ -198,7 +198,8 @@ public class CatimaExporter implements Exporter {
         // Print the header for card locations
         printer.printRecord(DBHelper.LoyaltyCardDbLocations.CARD_ID,
                 DBHelper.LoyaltyCardDbLocations.LATITUDE,
-                DBHelper.LoyaltyCardDbLocations.LONGITUDE);
+                DBHelper.LoyaltyCardDbLocations.LONGITUDE,
+                DBHelper.LoyaltyCardDbLocations.LABEL);
 
         Cursor cardCursor3 = DBHelper.getLoyaltyCardCursor(database);
 
@@ -206,7 +207,8 @@ public class CatimaExporter implements Exporter {
             LoyaltyCard card = LoyaltyCard.fromCursor(context, cardCursor3);
 
             for (LoyaltyCardLocation location : DBHelper.getLoyaltyCardLocations(database, card.id)) {
-                printer.printRecord(card.id, location.latitude, location.longitude);
+                printer.printRecord(card.id, location.latitude, location.longitude,
+                        location.label != null ? location.label : "");
             }
 
             if (Thread.currentThread().isInterrupted()) {

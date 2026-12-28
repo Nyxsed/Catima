@@ -171,15 +171,17 @@ public class CatimaImporter implements Importer {
             List<LoyaltyCardLocation> locations = new ArrayList<>(DBHelper.getLoyaltyCardLocations(database, targetCardId));
 
             for (LoyaltyCardLocation importedLocation : entry.getValue()) {
-                boolean alreadyPresent = false;
-                for (LoyaltyCardLocation existingLocation : locations) {
-                    if (existingLocation.distanceTo(importedLocation) < 1.0) {
-                        alreadyPresent = true;
+                int matchingIndex = -1;
+                for (int i = 0; i < locations.size(); i++) {
+                    if (locations.get(i).distanceTo(importedLocation) < 1.0) {
+                        matchingIndex = i;
                         break;
                     }
                 }
-                if (!alreadyPresent) {
+                if (matchingIndex == -1) {
                     locations.add(importedLocation);
+                } else if (locations.get(matchingIndex).label == null && importedLocation.label != null) {
+                    locations.set(matchingIndex, importedLocation);
                 }
             }
 
@@ -274,6 +276,7 @@ public class CatimaImporter implements Importer {
 
                 if (tmp == null || tmp.isEmpty()) {
                     boolean sectionParsed = false;
+                    FormatException sectionError = null;
 
                     switch (part) {
                         case 0:
@@ -286,6 +289,7 @@ public class CatimaImporter implements Importer {
                                 sectionParsed = true;
                             } catch (FormatException e) {
                                 // We may have a multiline field, try again
+                                sectionError = e;
                             }
                             break;
                         case 2:
@@ -294,6 +298,7 @@ public class CatimaImporter implements Importer {
                                 sectionParsed = true;
                             } catch (FormatException e) {
                                 // We may have a multiline field, try again
+                                sectionError = e;
                             }
                             break;
                         case 3:
@@ -302,6 +307,7 @@ public class CatimaImporter implements Importer {
                                 sectionParsed = true;
                             } catch (FormatException e) {
                                 // We may have a multiline field, try again
+                                sectionError = e;
                             }
                             break;
                         case 4:
@@ -309,7 +315,10 @@ public class CatimaImporter implements Importer {
                                 cardLocations = parseV2CardLocations(stringPart.toString());
                                 sectionParsed = true;
                             } catch (FormatException e) {
-                                // We may have a multiline field, try again
+                                // Card locations cannot contain multiline fields; propagate the error.
+                                if (tmp == null) {
+                                    sectionError = e;
+                                }
                             }
                             break;
                         default:
@@ -317,6 +326,9 @@ public class CatimaImporter implements Importer {
                     }
 
                     if (tmp == null) {
+                        if (!sectionParsed && sectionError != null) {
+                            throw sectionError;
+                        }
                         break;
                     }
 
@@ -650,9 +662,10 @@ public class CatimaImporter implements Importer {
         int cardId = CSVHelpers.extractInt(DBHelper.LoyaltyCardDbLocations.CARD_ID, record);
         Double latitude = CSVHelpers.extractDouble(DBHelper.LoyaltyCardDbLocations.LATITUDE, record);
         Double longitude = CSVHelpers.extractDouble(DBHelper.LoyaltyCardDbLocations.LONGITUDE, record);
+        String label = CSVHelpers.extractString(DBHelper.LoyaltyCardDbLocations.LABEL, record, null);
 
         try {
-            return new ImportedCardLocation(cardId, new LoyaltyCardLocation(latitude, longitude));
+            return new ImportedCardLocation(cardId, new LoyaltyCardLocation(latitude, longitude, label));
         } catch (IllegalArgumentException e) {
             throw new FormatException("Invalid card location: " + record, e);
         }

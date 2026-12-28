@@ -19,6 +19,7 @@
 /app/*.log
 /app/build
 /app/release
+/app/foss
 /wear/build
 /wear/release
 /.idea/*

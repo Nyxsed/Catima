@@ -5,7 +5,7 @@ Forget your wallet, or keep it ultralight for valuables.
 
 With this essential everyday carry (EDC) tool you can replace useless plastic with cash.
 
-- Avoid spying with very few permissions. No Internet access and no ads.
+- Avoid spying with very few permissions. No ads. Card data stays offline; internet is only used by the optional map picker to load OpenStreetMap tiles.
 - Add cards or codes with names and customizable colours.
 - Manual code entry if there is no barcode to store, or it can't be used.
 - Import cards and codes from files, Catima, FidMe, Loyalty Card Keychain and Voucher Vault.

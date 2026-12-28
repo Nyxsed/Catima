@@ -31,6 +31,7 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.tabs.TabLayout
 import com.google.android.material.tabs.TabLayout.OnTabSelectedListener
 import protect.card_locker.DBHelper.LoyaltyCardOrder
@@ -73,6 +74,8 @@ class MainActivity : CatimaAppCompatActivity(), CardAdapterListener {
     private lateinit var mLocationPermissionLauncher: ActivityResultLauncher<Array<String>>
     private var mNearbyCardDistances: Map<Int, Double> = emptyMap()
     private var mLocationRequestInProgress = false
+    private var mLocationUpdates: LocationHelper.LocationUpdates? = null
+    private var mResumed = false
 
     private val mCurrentActionModeCallback: ActionMode.Callback = object : ActionMode.Callback {
         override fun onCreateActionMode(inputMode: ActionMode, inputMenu: Menu?): Boolean {
@@ -268,6 +271,13 @@ class MainActivity : CatimaAppCompatActivity(), CardAdapterListener {
         setSupportActionBar(binding.toolbar)
         groupsTabLayout = binding.groups
         contentMainBinding = ContentMainBinding.bind(binding.include.getRoot())
+        contentMainBinding.swipeRefresh.setOnRefreshListener {
+            if (mOrder == LoyaltyCardOrder.Location) {
+                refreshLocationForCurrentSort(true)
+            } else {
+                contentMainBinding.swipeRefresh.isRefreshing = false
+            }
+        }
 
         mDatabase = DBHelper(this).writableDatabase
 
@@ -337,10 +347,11 @@ class MainActivity : CatimaAppCompatActivity(), CardAdapterListener {
         ) { _ ->
             if (LocationHelper.hasLocationPermission(this)) {
                 refreshLocationForCurrentSort(false)
+                updateLocationUpdates()
             } else {
-                mNearbyCardDistances = emptyMap()
-                updateLoyaltyCardList(false)
-                Toast.makeText(this, R.string.locationPermissionRequired, Toast.LENGTH_LONG).show()
+                clearNearbyCards()
+                contentMainBinding.swipeRefresh.isRefreshing = false
+                showLocationPermissionSnackbar()
             }
         }
 
@@ -357,6 +368,7 @@ class MainActivity : CatimaAppCompatActivity(), CardAdapterListener {
 
     override fun onResume() {
         super.onResume()
+        mResumed = true
 
         if (mCurrentActionMode != null) {
             mAdapter.clearSelections()
@@ -424,21 +436,34 @@ class MainActivity : CatimaAppCompatActivity(), CardAdapterListener {
         mWearSyncPermissionRequester.synchronize()
 
         refreshLocationForCurrentSort(false)
+        updateLocationUpdates()
+    }
+
+    override fun onPause() {
+        mResumed = false
+        stopLocationUpdates()
+        contentMainBinding.swipeRefresh.isRefreshing = false
+        super.onPause()
     }
 
     private fun refreshLocationForCurrentSort(requestPermissionIfNeeded: Boolean) {
         if (mOrder != LoyaltyCardOrder.Location) {
-            mNearbyCardDistances = emptyMap()
+            clearNearbyCards()
+            contentMainBinding.swipeRefresh.isRefreshing = false
+            updateLocationSortUi()
             return
         }
 
         if (!DBHelper.hasAnyLoyaltyCardLocations(mDatabase)) {
-            mNearbyCardDistances = emptyMap()
+            clearNearbyCards()
+            contentMainBinding.swipeRefresh.isRefreshing = false
+            updateLocationSortUi()
             return
         }
 
         if (!LocationHelper.hasLocationPermission(this)) {
-            mNearbyCardDistances = emptyMap()
+            clearNearbyCards()
+            contentMainBinding.swipeRefresh.isRefreshing = false
             val preferences = getSharedPreferences(
                 getString(R.string.sharedpreference_location_permission_prompted),
                 MODE_PRIVATE
@@ -467,6 +492,7 @@ class MainActivity : CatimaAppCompatActivity(), CardAdapterListener {
 
         LocationHelper.getCurrentLocation(this) { location: Location? ->
             mLocationRequestInProgress = false
+            contentMainBinding.swipeRefresh.isRefreshing = false
             if (isFinishing || isDestroyed || mOrder != LoyaltyCardOrder.Location) {
                 return@getCurrentLocation
             }
@@ -480,15 +506,71 @@ class MainActivity : CatimaAppCompatActivity(), CardAdapterListener {
             }
 
             updateNearbyCardDistances(location)
+            updateLocationUpdates()
         }
     }
 
+    private fun clearNearbyCards() {
+        stopLocationUpdates()
+        val hadDistances = mNearbyCardDistances.isNotEmpty()
+        mNearbyCardDistances = emptyMap()
+        if (hadDistances && mOrder == LoyaltyCardOrder.Location) {
+            updateLoyaltyCardList(false)
+        }
+    }
+
+    private fun updateLocationSortUi() {
+        val enabled = mOrder == LoyaltyCardOrder.Location
+                && DBHelper.hasAnyLoyaltyCardLocations(mDatabase)
+        contentMainBinding.swipeRefresh.isEnabled = enabled
+        if (!enabled) {
+            contentMainBinding.swipeRefresh.isRefreshing = false
+        }
+    }
+
+    private fun updateLocationUpdates() {
+        val settings = Settings(this)
+        val shouldUpdate = mResumed
+                && mOrder == LoyaltyCardOrder.Location
+                && settings.getLiveLocationUpdatesEnabled()
+                && LocationHelper.hasLocationPermission(this)
+                && DBHelper.hasAnyLoyaltyCardLocations(mDatabase)
+
+        if (!shouldUpdate) {
+            stopLocationUpdates()
+            return
+        }
+
+        if (mLocationUpdates != null) {
+            return
+        }
+
+        mLocationUpdates = LocationHelper.startLocationUpdates(this) { location: Location? ->
+            if (location == null || !mResumed || isFinishing || isDestroyed || mOrder != LoyaltyCardOrder.Location) {
+                return@startLocationUpdates
+            }
+            updateNearbyCardDistances(location)
+        }
+    }
+
+    private fun stopLocationUpdates() {
+        mLocationUpdates?.stop()
+        mLocationUpdates = null
+    }
+
     private fun updateNearbyCardDistances(location: Location) {
+        val radius = Settings(this).getNearbyRadiusMeters().toDouble()
+        val accuracy = if (location.hasAccuracy()) {
+            location.accuracy.toDouble().coerceAtLeast(0.0)
+        } else {
+            0.0
+        }
+        val effectiveRadius = radius + accuracy
         val distances = HashMap<Int, Double>()
 
         for (entry in DBHelper.getLoyaltyCardLocationsWithCards(mDatabase)) {
             val distance = entry.location.distanceTo(location.latitude, location.longitude)
-            if (distance <= NEARBY_RADIUS_METERS) {
+            if (distance <= effectiveRadius) {
                 val existing = distances[entry.cardId]
                 if (existing == null || distance < existing) {
                     distances[entry.cardId] = distance
@@ -500,6 +582,19 @@ class MainActivity : CatimaAppCompatActivity(), CardAdapterListener {
             mNearbyCardDistances = distances
             updateLoyaltyCardList(false)
         }
+    }
+
+    private fun showLocationPermissionSnackbar() {
+        Snackbar.make(binding.root, R.string.locationPermissionRequired, Snackbar.LENGTH_LONG)
+            .setAction(R.string.open_settings) {
+                startActivity(
+                    Intent(
+                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", packageName, null)
+                    )
+                )
+            }
+            .show()
     }
 
     private fun displayCardSetupOptions(menu: Menu, shouldShow: Boolean) {
@@ -544,9 +639,11 @@ class MainActivity : CatimaAppCompatActivity(), CardAdapterListener {
             contentMainBinding.noGroupCardsText.visibility = View.GONE
 
             if (mAdapter.itemCount > 0) {
+                contentMainBinding.swipeRefresh.visibility = View.VISIBLE
                 contentMainBinding.list.visibility = View.VISIBLE
                 contentMainBinding.noMatchingCardsText.visibility = View.GONE
             } else {
+                contentMainBinding.swipeRefresh.visibility = View.GONE
                 contentMainBinding.list.visibility = View.GONE
                 if (!mFilter.isEmpty()) {
                     // Actual Empty Search Result
@@ -559,6 +656,7 @@ class MainActivity : CatimaAppCompatActivity(), CardAdapterListener {
                 }
             }
         } else {
+            contentMainBinding.swipeRefresh.visibility = View.GONE
             contentMainBinding.list.visibility = View.GONE
             contentMainBinding.helpSection.visibility = View.VISIBLE
 
@@ -570,6 +668,7 @@ class MainActivity : CatimaAppCompatActivity(), CardAdapterListener {
             mCurrentActionMode!!.finish()
         }
 
+        updateLocationSortUi()
         ListWidget().updateAll(mAdapter.mContext)
         ShortcutHelper.updateShortcuts(mAdapter.mContext)
     }
@@ -915,10 +1014,12 @@ class MainActivity : CatimaAppCompatActivity(), CardAdapterListener {
 
         // Update card list
         mNearbyCardDistances = emptyMap()
+        stopLocationUpdates()
         updateLoyaltyCardList(false)
 
         if (order == LoyaltyCardOrder.Location) {
             refreshLocationForCurrentSort(true)
+            updateLocationUpdates()
         }
     }
 
@@ -1059,7 +1160,6 @@ class MainActivity : CatimaAppCompatActivity(), CardAdapterListener {
         const val RESTART_ACTIVITY_INTENT: String = "restart_activity_intent"
 
         private const val MEDIUM_SCALE_FACTOR_DIP = 460
-        private const val NEARBY_RADIUS_METERS = 100.0
         const val STATE_SEARCH_QUERY: String = "SEARCH_QUERY"
     }
 }

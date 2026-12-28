@@ -31,7 +31,7 @@ import protect.card_locker.contentprovider.CardsContentProvider;
 public class DBHelper extends SQLiteOpenHelper {
     public static final String DATABASE_NAME = "Catima.db";
     public static final int ORIGINAL_DATABASE_VERSION = 1;
-    public static final int DATABASE_VERSION = 22;
+    public static final int DATABASE_VERSION = 23;
 
     // NB: changing these values requires a migration
     public static final int DEFAULT_ZOOM_LEVEL = 100;
@@ -78,6 +78,7 @@ public class DBHelper extends SQLiteOpenHelper {
         public static final String CARD_ID = "cardId";
         public static final String LATITUDE = "latitude";
         public static final String LONGITUDE = "longitude";
+        public static final String LABEL = "label";
     }
 
     public static class CardLocationEntry {
@@ -535,6 +536,13 @@ public class DBHelper extends SQLiteOpenHelper {
                     + " ADD COLUMN " + LoyaltyCardDbIds.USAGE_COUNT + " INTEGER DEFAULT '0'");
         }
 
+        // Versions 21 and 22 only existed on feature builds; older databases created the
+        // locations table above with the label column already included.
+        if (oldVersion >= 21 && oldVersion < 23 && newVersion >= 23) {
+            db.execSQL("ALTER TABLE " + LoyaltyCardDbLocations.TABLE
+                    + " ADD COLUMN " + LoyaltyCardDbLocations.LABEL + " TEXT");
+        }
+
     }
 
     private static void createLocationsTable(SQLiteDatabase db) {
@@ -542,7 +550,8 @@ public class DBHelper extends SQLiteOpenHelper {
                 LoyaltyCardDbLocations.ID + " INTEGER primary key autoincrement," +
                 LoyaltyCardDbLocations.CARD_ID + " INTEGER not null," +
                 LoyaltyCardDbLocations.LATITUDE + " REAL not null," +
-                LoyaltyCardDbLocations.LONGITUDE + " REAL not null)");
+                LoyaltyCardDbLocations.LONGITUDE + " REAL not null," +
+                LoyaltyCardDbLocations.LABEL + " TEXT)");
         db.execSQL("CREATE INDEX IF NOT EXISTS index_cardLocations_cardId ON " + LoyaltyCardDbLocations.TABLE +
                 "(" + LoyaltyCardDbLocations.CARD_ID + ")");
     }
@@ -846,7 +855,11 @@ public class DBHelper extends SQLiteOpenHelper {
     public static List<LoyaltyCardLocation> getLoyaltyCardLocations(SQLiteDatabase database, final int cardId) {
         Cursor data = database.query(
                 LoyaltyCardDbLocations.TABLE,
-                new String[]{LoyaltyCardDbLocations.LATITUDE, LoyaltyCardDbLocations.LONGITUDE},
+                new String[]{
+                        LoyaltyCardDbLocations.LATITUDE,
+                        LoyaltyCardDbLocations.LONGITUDE,
+                        LoyaltyCardDbLocations.LABEL
+                },
                 whereAttrs(LoyaltyCardDbLocations.CARD_ID),
                 withArgs(cardId),
                 null,
@@ -859,7 +872,9 @@ public class DBHelper extends SQLiteOpenHelper {
         while (data.moveToNext()) {
             double latitude = data.getDouble(data.getColumnIndexOrThrow(LoyaltyCardDbLocations.LATITUDE));
             double longitude = data.getDouble(data.getColumnIndexOrThrow(LoyaltyCardDbLocations.LONGITUDE));
-            locations.add(new LoyaltyCardLocation(latitude, longitude));
+            int labelColumn = data.getColumnIndexOrThrow(LoyaltyCardDbLocations.LABEL);
+            String label = data.isNull(labelColumn) ? null : data.getString(labelColumn);
+            locations.add(new LoyaltyCardLocation(latitude, longitude, label));
         }
 
         data.close();
@@ -882,6 +897,7 @@ public class DBHelper extends SQLiteOpenHelper {
                 contentValues.put(LoyaltyCardDbLocations.CARD_ID, cardId);
                 contentValues.put(LoyaltyCardDbLocations.LATITUDE, location.latitude);
                 contentValues.put(LoyaltyCardDbLocations.LONGITUDE, location.longitude);
+                contentValues.put(LoyaltyCardDbLocations.LABEL, location.label);
                 database.insert(LoyaltyCardDbLocations.TABLE, null, contentValues);
             }
 
@@ -900,7 +916,8 @@ public class DBHelper extends SQLiteOpenHelper {
     public static List<CardLocationEntry> getLoyaltyCardLocationsWithCards(SQLiteDatabase database) {
         Cursor data = database.rawQuery(
                 "SELECT c." + LoyaltyCardDbIds.ID + " AS cardId, c." + LoyaltyCardDbIds.STORE + " AS store, " +
-                        "l." + LoyaltyCardDbLocations.LATITUDE + " AS latitude, l." + LoyaltyCardDbLocations.LONGITUDE + " AS longitude " +
+                        "l." + LoyaltyCardDbLocations.LATITUDE + " AS latitude, l." + LoyaltyCardDbLocations.LONGITUDE + " AS longitude, " +
+                        "l." + LoyaltyCardDbLocations.LABEL + " AS label " +
                         "FROM " + LoyaltyCardDbLocations.TABLE + " l " +
                         "JOIN " + LoyaltyCardDbIds.TABLE + " c ON c." + LoyaltyCardDbIds.ID + " = l." + LoyaltyCardDbLocations.CARD_ID + " " +
                         "WHERE c." + LoyaltyCardDbIds.ARCHIVE_STATUS + " = 0",
@@ -914,7 +931,9 @@ public class DBHelper extends SQLiteOpenHelper {
             String store = data.getString(data.getColumnIndexOrThrow("store"));
             double latitude = data.getDouble(data.getColumnIndexOrThrow("latitude"));
             double longitude = data.getDouble(data.getColumnIndexOrThrow("longitude"));
-            entries.add(new CardLocationEntry(cardId, store, new LoyaltyCardLocation(latitude, longitude)));
+            int labelColumn = data.getColumnIndexOrThrow("label");
+            String label = data.isNull(labelColumn) ? null : data.getString(labelColumn);
+            entries.add(new CardLocationEntry(cardId, store, new LoyaltyCardLocation(latitude, longitude, label)));
         }
 
         data.close();

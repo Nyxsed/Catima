@@ -121,6 +121,30 @@
     </PreferenceCategory>
 
     <PreferenceCategory
+        android:title="@string/locations"
+        app:iconSpaceReserved="false">
+
+        <ListPreference
+            android:defaultValue="100"
+            android:entries="@array/nearby_radius_entries"
+            android:entryValues="@array/nearby_radius_values"
+            android:key="@string/settings_key_nearby_radius"
+            android:title="@string/settings_nearby_radius"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false"
+            app:useSimpleSummaryProvider="true" />
+
+        <SwitchPreferenceCompat
+            android:widgetLayout="@layout/preference_material_switch"
+            android:defaultValue="true"
+            android:key="@string/settings_key_live_location_updates"
+            android:summary="@string/settings_live_location_updates_summary"
+            android:title="@string/settings_live_location_updates"
+            app:iconSpaceReserved="false"
+            app:singleLineTitle="false" />
+    </PreferenceCategory>
+
+    <PreferenceCategory
         android:title="@string/settings_category_title_smartwatch"
         app:iconSpaceReserved="false">
 

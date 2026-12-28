@@ -17,6 +17,16 @@ public class LoyaltyCardLocationTest {
     }
 
     @Test
+    public void normalizesLabel() {
+        LoyaltyCardLocation location = new LoyaltyCardLocation(1.0, 2.0, "  Home  ");
+        assertEquals("Home", location.label);
+        assertEquals(location, new LoyaltyCardLocation(1.0, 2.0, "Home"));
+        assertEquals(location.hashCode(), new LoyaltyCardLocation(1.0, 2.0, "Home").hashCode());
+        assertEquals(null, new LoyaltyCardLocation(1.0, 2.0, "   ").label);
+        assertEquals(null, new LoyaltyCardLocation(1.0, 2.0, null).label);
+    }
+
+    @Test
     public void rejectsInvalidCoordinates() {
         assertThrows(IllegalArgumentException.class, () -> new LoyaltyCardLocation(91.0, 0.0));
         assertThrows(IllegalArgumentException.class, () -> new LoyaltyCardLocation(0.0, 181.0));

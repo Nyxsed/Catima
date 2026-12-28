@@ -530,7 +530,7 @@ public class DatabaseTest {
         assertFalse(DBHelper.hasAnyLoyaltyCardLocations(mDatabase));
 
         List<LoyaltyCardLocation> locations = new ArrayList<>();
-        locations.add(new LoyaltyCardLocation(52.3702, 4.8952));
+        locations.add(new LoyaltyCardLocation(52.3702, 4.8952, "Home"));
         locations.add(new LoyaltyCardLocation(51.9244, 4.4777));
         DBHelper.setLoyaltyCardLocations(mDatabase, mActivity, (int) id, locations);
 
@@ -539,9 +539,12 @@ public class DatabaseTest {
         assertEquals(2, saved.size());
         assertEquals(locations.get(0), saved.get(0));
         assertEquals(locations.get(1), saved.get(1));
+        assertEquals("Home", saved.get(0).label);
+        assertNull(saved.get(1).label);
 
         List<DBHelper.CardLocationEntry> entries = DBHelper.getLoyaltyCardLocationsWithCards(mDatabase);
         assertEquals(2, entries.size());
+        assertEquals("Home", entries.get(0).location.label);
 
         // Archived cards should not be suggested as nearby
         DBHelper.updateLoyaltyCardArchiveStatus(mDatabase, mActivity, (int) id, 1);
@@ -560,6 +563,32 @@ public class DatabaseTest {
         assertTrue(DBHelper.deleteLoyaltyCard(mDatabase, mActivity, (int) id));
         assertEquals(0, DBHelper.getLoyaltyCardLocations(mDatabase, (int) id).size());
         assertFalse(DBHelper.hasAnyLoyaltyCardLocations(mDatabase));
+    }
+
+    @Test
+    public void databaseUpgradeFromVersion22AddsLocationLabelColumn() {
+        long id = DBHelper.insertLoyaltyCard(mDatabase, mActivity, "store", "note", null, null, new BigDecimal("0"), null, "cardId", null, CatimaBarcode.fromBarcode(BarcodeFormat.UPC_A), StandardCharsets.ISO_8859_1, DEFAULT_HEADER_COLOR, 0, null, 0);
+
+        mDatabase.execSQL("DROP TABLE " + DBHelper.LoyaltyCardDbLocations.TABLE);
+        mDatabase.execSQL("CREATE TABLE " + DBHelper.LoyaltyCardDbLocations.TABLE + "(" +
+                DBHelper.LoyaltyCardDbLocations.ID + " INTEGER primary key autoincrement," +
+                DBHelper.LoyaltyCardDbLocations.CARD_ID + " INTEGER not null," +
+                DBHelper.LoyaltyCardDbLocations.LATITUDE + " REAL not null," +
+                DBHelper.LoyaltyCardDbLocations.LONGITUDE + " REAL not null)");
+        mDatabase.execSQL("INSERT INTO " + DBHelper.LoyaltyCardDbLocations.TABLE +
+                        "(" + DBHelper.LoyaltyCardDbLocations.CARD_ID + ", " +
+                        DBHelper.LoyaltyCardDbLocations.LATITUDE + ", " +
+                        DBHelper.LoyaltyCardDbLocations.LONGITUDE + ") VALUES (?, ?, ?)",
+                new Object[]{id, 52.3702, 4.8952});
+
+        DBHelper dbHelper = new DBHelper(mActivity);
+        dbHelper.onUpgrade(mDatabase, 22, DBHelper.DATABASE_VERSION);
+
+        List<LoyaltyCardLocation> saved = DBHelper.getLoyaltyCardLocations(mDatabase, (int) id);
+        assertEquals(1, saved.size());
+        assertEquals(52.3702, saved.get(0).latitude, 0.000001);
+        assertEquals(4.8952, saved.get(0).longitude, 0.000001);
+        assertNull(saved.get(0).label);
     }
 
     @Test

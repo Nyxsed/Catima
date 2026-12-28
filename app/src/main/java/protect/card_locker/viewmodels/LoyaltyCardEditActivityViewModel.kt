@@ -26,4 +26,5 @@ class LoyaltyCardEditActivityViewModel : ViewModel() {
 
     var loyaltyCard: LoyaltyCard = LoyaltyCard()
     var loyaltyCardLocations: MutableList<LoyaltyCardLocation> = mutableListOf()
+    var editingLocationIndex: Int = -1
 }

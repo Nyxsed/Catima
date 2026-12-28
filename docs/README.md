@@ -44,7 +44,7 @@ Supported barcodes:
 - UPC_A
 - UPC_E
 
-Works fully offline, supports pkpass ("Add to Apple Wallet") files and select smartwatches through [Gadgetbridge](https://gadgetbridge.org/basics/integrations/cards/) and Wear OS companion app.
+Card data works fully offline and supports pkpass ("Add to Apple Wallet") files and select smartwatches through [Gadgetbridge](https://gadgetbridge.org/basics/integrations/cards/) and Wear OS companion app. The optional map picker loads map tiles from OpenStreetMap when used.
 
 # Screenshots
 

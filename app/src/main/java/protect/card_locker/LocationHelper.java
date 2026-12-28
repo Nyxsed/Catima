@@ -28,6 +28,8 @@ public final class LocationHelper {
     private static final String TAG = "Catima";
     private static final long CURRENT_LOCATION_TIMEOUT_MS = 10000;
     private static final long FRESH_LOCATION_MAX_AGE_MS = 2 * 60 * 1000;
+    private static final long LOCATION_UPDATE_INTERVAL_MS = 5000;
+    private static final float LOCATION_UPDATE_MIN_DISTANCE_METERS = 10f;
 
     private LocationHelper() {
     }
@@ -77,25 +79,25 @@ public final class LocationHelper {
         Handler handler = new Handler(Looper.getMainLooper());
 
         if (!hasLocationPermission(appContext)) {
-            callback.onLocation(null);
+            deliverLocation(handler, callback, null);
             return;
         }
 
         LocationManager locationManager = (LocationManager) appContext.getSystemService(Context.LOCATION_SERVICE);
         if (locationManager == null) {
-            callback.onLocation(null);
+            deliverLocation(handler, callback, null);
             return;
         }
 
         Location lastKnown = getLastKnownLocation(appContext);
         if (lastKnown != null && System.currentTimeMillis() - lastKnown.getTime() < FRESH_LOCATION_MAX_AGE_MS) {
-            callback.onLocation(lastKnown);
+            deliverLocation(handler, callback, lastKnown);
             return;
         }
 
         List<String> providers = getUsableProviders(locationManager);
         if (providers.isEmpty()) {
-            callback.onLocation(lastKnown);
+            deliverLocation(handler, callback, lastKnown);
             return;
         }
 
@@ -196,8 +198,8 @@ public final class LocationHelper {
             };
 
             try {
-                listeners.add(listener);
                 locationManager.requestSingleUpdate(provider, listener, Looper.getMainLooper());
+                listeners.add(listener);
             } catch (SecurityException | IllegalArgumentException e) {
                 Log.w(TAG, "Unable to request single location update from " + provider, e);
             }
@@ -206,6 +208,112 @@ public final class LocationHelper {
         if (listeners.isEmpty()) {
             complete.run();
             callback.onLocation(lastKnown);
+        }
+    }
+
+    /**
+     * Starts receiving location updates on the main thread while the caller is interested in
+     * location-based sorting. Call {@link LocationUpdates#stop()} when the caller pauses or no
+     * longer needs updates.
+     */
+    @Nullable
+    public static LocationUpdates startLocationUpdates(@NonNull Context context, @NonNull LocationCallback callback) {
+        Context appContext = context.getApplicationContext();
+
+        if (!hasLocationPermission(appContext)) {
+            return null;
+        }
+
+        LocationManager locationManager = (LocationManager) appContext.getSystemService(Context.LOCATION_SERVICE);
+        if (locationManager == null) {
+            return null;
+        }
+
+        List<String> providers = getUsableProviders(locationManager);
+        if (providers.isEmpty()) {
+            return null;
+        }
+
+        LocationListener listener = new LocationListener() {
+            @Override
+            public void onLocationChanged(@NonNull Location location) {
+                callback.onLocation(location);
+            }
+
+            @Override
+            public void onStatusChanged(String provider, int status, Bundle extras) {
+            }
+
+            @Override
+            public void onProviderEnabled(@NonNull String provider) {
+            }
+
+            @Override
+            public void onProviderDisabled(@NonNull String provider) {
+            }
+        };
+
+        boolean registeredAny = false;
+        for (String provider : providers) {
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    locationManager.requestLocationUpdates(
+                            provider,
+                            LOCATION_UPDATE_INTERVAL_MS,
+                            LOCATION_UPDATE_MIN_DISTANCE_METERS,
+                            appContext.getMainExecutor(),
+                            listener
+                    );
+                } else {
+                    requestLocationUpdatesLegacy(locationManager, provider, listener);
+                }
+                registeredAny = true;
+            } catch (SecurityException | IllegalArgumentException e) {
+                Log.w(TAG, "Unable to request location updates from " + provider, e);
+            }
+        }
+
+        return registeredAny ? new LocationUpdates(locationManager, listener) : null;
+    }
+
+    @SuppressWarnings("deprecation")
+    private static void requestLocationUpdatesLegacy(LocationManager locationManager, String provider, LocationListener listener) {
+        locationManager.requestLocationUpdates(
+                provider,
+                LOCATION_UPDATE_INTERVAL_MS,
+                LOCATION_UPDATE_MIN_DISTANCE_METERS,
+                listener,
+                Looper.getMainLooper()
+        );
+    }
+
+    public static final class LocationUpdates {
+        private final LocationManager locationManager;
+        private final LocationListener listener;
+        private boolean stopped = false;
+
+        private LocationUpdates(LocationManager locationManager, LocationListener listener) {
+            this.locationManager = locationManager;
+            this.listener = listener;
+        }
+
+        public void stop() {
+            if (stopped) {
+                return;
+            }
+            stopped = true;
+            try {
+                locationManager.removeUpdates(listener);
+            } catch (SecurityException | IllegalArgumentException ignored) {
+            }
+        }
+    }
+
+    private static void deliverLocation(Handler handler, LocationCallback callback, @Nullable Location location) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            callback.onLocation(location);
+        } else {
+            handler.post(() -> callback.onLocation(location));
         }
     }
 

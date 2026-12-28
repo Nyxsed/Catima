@@ -149,6 +149,7 @@ dependencies {
     implementation(libs.androidx.exifinterface.exifinterface)
     implementation(libs.androidx.palette.palette)
     implementation(libs.androidx.preference.preference)
+    implementation(libs.androidx.swiperefreshlayout.swiperefreshlayout)
     implementation(libs.com.google.android.material.material)
     coreLibraryDesugaring(libs.com.android.tools.desugar.jdk.libs)
 

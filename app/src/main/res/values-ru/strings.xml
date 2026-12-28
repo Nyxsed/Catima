@@ -364,4 +364,26 @@
     <string name="wear_bt_critical_error_channel_name">Критическая ошибка синхронизации Wear OS</string>
     <string name="android_blocked_startup">Android блокирует запуск службы Wear OS</string>
     <string name="view_more">Подробнее</string>
+    <string name="sort_by_location">По расположению</string>
+    <string name="locations">Локации</string>
+    <string name="noLocations">Локации ещё не добавлены</string>
+    <string name="addCurrentLocation">Добавить текущую локацию</string>
+    <string name="pickLocationOnMap">Выбрать на карте</string>
+    <string name="removeLocation">Удалить локацию</string>
+    <string name="locationAlreadyAdded">Эта локация уже добавлена</string>
+    <string name="locationPermissionRequired">Для использования текущего местоположения нужно разрешение на геолокацию</string>
+    <string name="locationUnavailable">Не удалось определить текущее местоположение</string>
+    <string name="pickLocationHint">Переместите карту так, чтобы метка указывала на нужное место. Тайлы карты загружаются из интернета.</string>
+    <string name="useCurrentLocation">Моё местоположение</string>
+    <string name="selectLocation">Выбрать эту точку</string>
+    <string name="mapAttribution">&lt;a href=&quot;https://www.openstreetmap.org/copyright&quot;&gt;© Участники OpenStreetMap&lt;/a&gt;</string>
+    <string name="locationLabelHint">Название (необязательно)</string>
+    <string name="editLocationOnMap">Изменить локацию на карте</string>
+    <string name="settings_nearby_radius">Радиус «Рядом»</string>
+    <string name="nearby_radius_100m">100 м</string>
+    <string name="nearby_radius_250m">250 м</string>
+    <string name="nearby_radius_500m">500 м</string>
+    <string name="nearby_radius_1km">1 км</string>
+    <string name="settings_live_location_updates">Обновлять при перемещении</string>
+    <string name="settings_live_location_updates_summary">Непрерывно обновлять ближайшие карты при сортировке по расположению</string>
 </resources>

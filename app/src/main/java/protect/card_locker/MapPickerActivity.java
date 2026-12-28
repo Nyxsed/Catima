@@ -5,11 +5,13 @@ import android.content.Context;
 import android.content.Intent;
 import android.location.Location;
 import android.os.Bundle;
+import android.text.method.LinkMovementMethod;
 import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
+import androidx.core.text.HtmlCompat;
 import androidx.preference.PreferenceManager;
 
 import org.osmdroid.api.IGeoPoint;
@@ -54,7 +56,7 @@ public class MapPickerActivity extends CatimaAppCompatActivity {
         // Keep osmdroid's tile cache inside the app cache directory so no storage permission is needed.
         IConfigurationProvider configuration = Configuration.getInstance();
         configuration.load(getApplicationContext(), PreferenceManager.getDefaultSharedPreferences(getApplicationContext()));
-        configuration.setUserAgentValue(BuildConfig.APPLICATION_ID);
+        configuration.setUserAgentValue(BuildConfig.APPLICATION_ID + "/" + BuildConfig.VERSION_NAME + " (Catima; https://catima.app)");
         File osmdroidBasePath = new File(getCacheDir(), "osmdroid");
         configuration.setOsmdroidBasePath(osmdroidBasePath);
         configuration.setOsmdroidTileCache(new File(osmdroidBasePath, "tiles"));
@@ -66,6 +68,12 @@ public class MapPickerActivity extends CatimaAppCompatActivity {
         setSupportActionBar(binding.toolbar);
         enableToolbarBackButton();
         binding.toolbar.setNavigationOnClickListener(v -> finish());
+
+        binding.mapAttribution.setText(HtmlCompat.fromHtml(
+                getString(R.string.mapAttribution),
+                HtmlCompat.FROM_HTML_MODE_LEGACY
+        ));
+        binding.mapAttribution.setMovementMethod(LinkMovementMethod.getInstance());
 
         MapView mapView = binding.mapView;
         mapView.setTileSource(TileSourceFactory.MAPNIK);

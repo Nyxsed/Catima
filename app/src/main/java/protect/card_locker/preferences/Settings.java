@@ -116,4 +116,18 @@ public class Settings {
     public boolean getWearSyncEnabled() {
         return getBoolean(R.string.settings_key_wear_sync, false);
     }
+
+    public int getNearbyRadiusMeters() {
+        String value = getString(R.string.settings_key_nearby_radius, "100");
+        try {
+            return Math.max(1, Integer.parseInt(value));
+        } catch (NumberFormatException e) {
+            Log.e(TAG, "Failed to parse nearby radius preference", e);
+            return 100;
+        }
+    }
+
+    public boolean getLiveLocationUpdatesEnabled() {
+        return getBoolean(R.string.settings_key_live_location_updates, true);
+    }
 }

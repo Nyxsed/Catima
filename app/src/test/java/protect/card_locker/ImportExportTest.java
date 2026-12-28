@@ -493,11 +493,11 @@ public class ImportExportTest {
         long secondCardId = DBHelper.insertLoyaltyCard(mDatabase, activity, "Store 2", "", null, null, new BigDecimal("0"), null, "2", null, null, StandardCharsets.ISO_8859_1, 1, 0, null, 0);
 
         List<LoyaltyCardLocation> firstLocations = Arrays.asList(
-                new LoyaltyCardLocation(52.3702, 4.8952),
+                new LoyaltyCardLocation(52.3702, 4.8952, "Home"),
                 new LoyaltyCardLocation(51.9244, 4.4777)
         );
         List<LoyaltyCardLocation> secondLocations = Arrays.asList(
-                new LoyaltyCardLocation(40.7128, -74.0060)
+                new LoyaltyCardLocation(40.7128, -74.0060, "Office")
         );
         DBHelper.setLoyaltyCardLocations(mDatabase, activity, (int) firstCardId, firstLocations);
         DBHelper.setLoyaltyCardLocations(mDatabase, activity, (int) secondCardId, secondLocations);
@@ -534,6 +534,32 @@ public class ImportExportTest {
         assertEquals(secondLocations, DBHelper.getLoyaltyCardLocations(mDatabase, (int) secondCardId));
 
         TestHelpers.getEmptyDb(activity);
+    }
+
+    @Test
+    public void invalidCardLocationInLastSectionFailsImport() {
+        String csv = "3\n" +
+                "\n" +
+                "_id\n" +
+                "\n" +
+                "_id,store,note,validfrom,expiry,balance,balancetype,cardid,barcodeid,barcodetype,barcodeencoding,headercolor,starstatus,lastused,archive\n" +
+                "1,Store,,\"\",\"\",\"0\",,123,,,ISO-8859-1,0,0,0,0\n" +
+                "\n" +
+                "cardId,groupId\n" +
+                "\n" +
+                "cardId,latitude,longitude,label\n" +
+                "1,999.0,4.0,\n";
+
+        ImportExportResult result = MultiFormatImporter.importData(
+                activity.getApplicationContext(),
+                mDatabase,
+                new ByteArrayInputStream(csv.getBytes(StandardCharsets.UTF_8)),
+                DataFormat.Catima,
+                null
+        );
+
+        assertEquals(ImportExportResultType.GenericFailure, result.resultType());
+        assertEquals(0, DBHelper.getLoyaltyCardCount(mDatabase));
     }
 
     @Test

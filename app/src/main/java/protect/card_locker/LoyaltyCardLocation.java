@@ -1,6 +1,7 @@
 package protect.card_locker;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 import java.util.Objects;
 
@@ -11,8 +12,14 @@ import java.util.Objects;
 public class LoyaltyCardLocation {
     public final double latitude;
     public final double longitude;
+    @Nullable
+    public final String label;
 
     public LoyaltyCardLocation(double latitude, double longitude) {
+        this(latitude, longitude, null);
+    }
+
+    public LoyaltyCardLocation(double latitude, double longitude, @Nullable String label) {
         if (Double.isNaN(latitude) || Double.isNaN(longitude)
                 || Double.isInfinite(latitude) || Double.isInfinite(longitude)
                 || latitude < -90.0 || latitude > 90.0
@@ -22,10 +29,24 @@ public class LoyaltyCardLocation {
 
         this.latitude = latitude;
         this.longitude = longitude;
+        this.label = normalizeLabel(label);
+    }
+
+    @Nullable
+    private static String normalizeLabel(@Nullable String label) {
+        if (label == null) {
+            return null;
+        }
+        String trimmed = label.trim();
+        return trimmed.isEmpty() ? null : trimmed;
     }
 
     public static LoyaltyCardLocation fromLocation(android.location.Location location) {
         return new LoyaltyCardLocation(location.getLatitude(), location.getLongitude());
+    }
+
+    public LoyaltyCardLocation withLabel(@Nullable String newLabel) {
+        return new LoyaltyCardLocation(latitude, longitude, newLabel);
     }
 
     /**
@@ -41,6 +62,8 @@ public class LoyaltyCardLocation {
         double a = Math.sin(deltaLat / 2.0) * Math.sin(deltaLat / 2.0)
                 + Math.cos(lat1) * Math.cos(lat2)
                 * Math.sin(deltaLon / 2.0) * Math.sin(deltaLon / 2.0);
+        // Guard against tiny floating point overshoots for antipodal points.
+        a = Math.max(0.0, Math.min(1.0, a));
         double c = 2.0 * Math.atan2(Math.sqrt(a), Math.sqrt(1.0 - a));
 
         return earthRadius * c;
@@ -56,17 +79,19 @@ public class LoyaltyCardLocation {
         if (!(o instanceof LoyaltyCardLocation)) return false;
         LoyaltyCardLocation that = (LoyaltyCardLocation) o;
         return Double.compare(that.latitude, latitude) == 0
-                && Double.compare(that.longitude, longitude) == 0;
+                && Double.compare(that.longitude, longitude) == 0
+                && Objects.equals(that.label, label);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(latitude, longitude);
+        return Objects.hash(latitude, longitude, label);
     }
 
     @NonNull
     @Override
     public String toString() {
-        return "LoyaltyCardLocation{" + latitude + ", " + longitude + "}";
+        return "LoyaltyCardLocation{" + latitude + ", " + longitude
+                + (label != null ? ", label=" + label : "") + "}";
     }
 }

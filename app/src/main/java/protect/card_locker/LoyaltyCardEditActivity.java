@@ -651,12 +651,19 @@ public class LoyaltyCardEditActivity extends CatimaAppCompatActivity implements 
         });
 
         mMapPickerLauncher = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+            int editingIndex = viewModel.getEditingLocationIndex();
+            viewModel.setEditingLocationIndex(-1);
+
             if (result.getResultCode() == RESULT_OK && result.getData() != null) {
                 Intent data = result.getData();
                 double latitude = data.getDoubleExtra(MapPickerActivity.RESULT_LATITUDE, Double.NaN);
                 double longitude = data.getDoubleExtra(MapPickerActivity.RESULT_LONGITUDE, Double.NaN);
                 if (!Double.isNaN(latitude) && !Double.isNaN(longitude)) {
-                    addLocation(new LoyaltyCardLocation(latitude, longitude));
+                    if (editingIndex >= 0 && editingIndex < viewModel.getLoyaltyCardLocations().size()) {
+                        replaceLocation(editingIndex, new LoyaltyCardLocation(latitude, longitude));
+                    } else {
+                        addLocation(new LoyaltyCardLocation(latitude, longitude));
+                    }
                 }
             }
         });
@@ -1009,7 +1016,19 @@ public class LoyaltyCardEditActivity extends CatimaAppCompatActivity implements 
             longitude = lastLocation.longitude;
         }
 
+        viewModel.setEditingLocationIndex(-1);
         mMapPickerLauncher.launch(MapPickerActivity.createIntent(this, latitude, longitude));
+    }
+
+    private void editLocationOnMap(int index) {
+        List<LoyaltyCardLocation> locations = viewModel.getLoyaltyCardLocations();
+        if (index < 0 || index >= locations.size()) {
+            return;
+        }
+
+        LoyaltyCardLocation location = locations.get(index);
+        viewModel.setEditingLocationIndex(index);
+        mMapPickerLauncher.launch(MapPickerActivity.createIntent(this, location.latitude, location.longitude));
     }
 
     private void addLocation(LoyaltyCardLocation location) {
@@ -1025,6 +1044,25 @@ public class LoyaltyCardEditActivity extends CatimaAppCompatActivity implements 
         renderLocations();
     }
 
+    private void replaceLocation(int index, LoyaltyCardLocation location) {
+        List<LoyaltyCardLocation> locations = viewModel.getLoyaltyCardLocations();
+        if (index < 0 || index >= locations.size()) {
+            return;
+        }
+
+        for (int i = 0; i < locations.size(); i++) {
+            if (i != index && locations.get(i).distanceTo(location) < 1.0) {
+                Toast.makeText(this, R.string.locationAlreadyAdded, Toast.LENGTH_SHORT).show();
+                return;
+            }
+        }
+
+        LoyaltyCardLocation oldLocation = locations.get(index);
+        locations.set(index, location.withLabel(oldLocation.label));
+        viewModel.setHasChanged(true);
+        renderLocations();
+    }
+
     private void renderLocations() {
         locationsList.removeAllViews();
         List<LoyaltyCardLocation> locations = viewModel.getLoyaltyCardLocations();
@@ -1033,9 +1071,24 @@ public class LoyaltyCardEditActivity extends CatimaAppCompatActivity implements 
         for (int i = 0; i < locations.size(); i++) {
             LoyaltyCardLocation location = locations.get(i);
             CardLocationItemBinding itemBinding = CardLocationItemBinding.inflate(getLayoutInflater(), locationsList, false);
-            itemBinding.locationText.setText(String.format(Locale.getDefault(), "%.6f, %.6f", location.latitude, location.longitude));
+            itemBinding.locationLabelEdit.setText(location.label != null ? location.label : "");
+            itemBinding.locationText.setText(String.format(Locale.ROOT, "%.5f, %.5f", location.latitude, location.longitude));
 
             final int index = i;
+            itemBinding.locationLabelEdit.addTextChangedListener(new SimpleTextWatcher() {
+                @Override
+                public void onTextChanged(CharSequence s, int start, int before, int count) {
+                    if (index >= 0 && index < viewModel.getLoyaltyCardLocations().size()) {
+                        LoyaltyCardLocation current = viewModel.getLoyaltyCardLocations().get(index);
+                        LoyaltyCardLocation updated = current.withLabel(s.toString());
+                        if (!updated.equals(current)) {
+                            viewModel.getLoyaltyCardLocations().set(index, updated);
+                            viewModel.setHasChanged(true);
+                        }
+                    }
+                }
+            });
+            itemBinding.editLocationButton.setOnClickListener(v -> editLocationOnMap(index));
             itemBinding.removeLocationButton.setOnClickListener(v -> {
                 if (index >= 0 && index < viewModel.getLoyaltyCardLocations().size()) {
                     viewModel.getLoyaltyCardLocations().remove(index);

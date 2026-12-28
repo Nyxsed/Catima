@@ -406,9 +406,20 @@
     <string name="locationAlreadyAdded">This location is already added</string>
     <string name="locationPermissionRequired">Location permission is required to use your current location</string>
     <string name="locationUnavailable">Couldn\'t determine your current location</string>
-    <string name="pickLocationHint">Move the map so the pin points to the desired place</string>
+    <string name="pickLocationHint">Move the map so the pin points to the desired place. Map tiles are loaded from the internet.</string>
     <string name="useCurrentLocation">My location</string>
     <string name="selectLocation">Select this location</string>
-    <string name="mapAttribution">© OpenStreetMap contributors</string>
+    <string name="mapAttribution">&lt;a href=&quot;https://www.openstreetmap.org/copyright&quot;&gt;© OpenStreetMap contributors&lt;/a&gt;</string>
+    <string name="locationLabelHint">Label (optional)</string>
+    <string name="editLocationOnMap">Edit location on map</string>
+    <string name="settings_key_nearby_radius" translatable="false">settings_key_nearby_radius</string>
+    <string name="settings_nearby_radius">Nearby radius</string>
+    <string name="nearby_radius_100m">100 m</string>
+    <string name="nearby_radius_250m">250 m</string>
+    <string name="nearby_radius_500m">500 m</string>
+    <string name="nearby_radius_1km">1 km</string>
+    <string name="settings_key_live_location_updates" translatable="false">settings_key_live_location_updates</string>
+    <string name="settings_live_location_updates">Update while moving</string>
+    <string name="settings_live_location_updates_summary">Continuously update nearby cards while sorting by location</string>
     <string name="sharedpreference_location_permission_prompted" translatable="false">sharedpreference_location_permission_prompted</string>
 </resources>

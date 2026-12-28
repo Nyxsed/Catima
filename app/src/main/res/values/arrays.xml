@@ -15,4 +15,18 @@
         <item>@string/sort_by_valid_from</item>
         <item>@string/sort_by_expiry</item>
     </string-array>
+
+    <string-array name="nearby_radius_entries">
+        <item>@string/nearby_radius_100m</item>
+        <item>@string/nearby_radius_250m</item>
+        <item>@string/nearby_radius_500m</item>
+        <item>@string/nearby_radius_1km</item>
+    </string-array>
+
+    <string-array name="nearby_radius_values">
+        <item>100</item>
+        <item>250</item>
+        <item>500</item>
+        <item>1000</item>
+    </string-array>
 </resources>
